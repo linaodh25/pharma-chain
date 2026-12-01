@@ -1,0 +1,54 @@
+import { useCallback, useEffect, useState } from "react";
+import { Footer, CtaBand } from "./components/Footer";
+import { Hero } from "./components/Hero";
+import { HowItWorks } from "./components/HowItWorks";
+import { ConnectModal, ScanModal } from "./components/Modals";
+import { Nav } from "./components/Nav";
+import { Roles } from "./components/Roles";
+import { VerifySection } from "./components/VerifySection";
+import { WhyBlockchain } from "./components/WhyBlockchain";
+import { parseScannedCode, type ScannedCode } from "./lib/batch";
+import { useWallet } from "./lib/wallet";
+
+export default function App() {
+  const wallet = useWallet();
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanned, setScanned] = useState<ScannedCode>();
+
+  // A box QR opens /verify?b=<batchId>&s=<serial>: verify straight away.
+  useEffect(() => {
+    if (window.location.search.includes("b=")) {
+      const code = parseScannedCode(window.location.href);
+      if (code) {
+        history.scrollRestoration = "manual"; // land on the result, not where the page was last time
+        setScanned(code);
+      }
+    }
+  }, []);
+
+  const onScanResult = useCallback((code: ScannedCode) => {
+    setScanOpen(false);
+    setScanned({ ...code });
+  }, []);
+
+  return (
+    <>
+      <a href="#verify" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-white">
+        Skip to verification
+      </a>
+      <Nav onConnect={() => setConnectOpen(true)} address={wallet.state.address} />
+      <main>
+        <Hero onScan={() => setScanOpen(true)} />
+        <VerifySection scanned={scanned} onScan={() => setScanOpen(true)} />
+        <HowItWorks />
+        <WhyBlockchain />
+        <Roles />
+        <CtaBand onScan={() => setScanOpen(true)} onConnect={() => setConnectOpen(true)} />
+      </main>
+      <Footer />
+      <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} wallet={wallet} />
+      <ScanModal open={scanOpen} onClose={() => setScanOpen(false)} onResult={onScanResult} />
+    </>
+  );
+}
