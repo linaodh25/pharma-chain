@@ -1,13 +1,14 @@
 import { Menu, Wallet, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { shortHex } from "../lib/batch";
+import { Link } from "../lib/router";
 import { Button, Logo } from "./ui";
 
 const LINKS = [
-  { href: "#verify", label: "Verify medicine" },
-  { href: "#how", label: "How it works" },
-  { href: "#why", label: "Why blockchain" },
-  { href: "#roles", label: "Roles" },
+  { href: "/#verify", label: "Verify medicine" },
+  { href: "/#how", label: "How it works" },
+  { href: "/#why", label: "Why blockchain" },
+  { href: "/#roles", label: "Roles" },
 ];
 
 export function Nav({ onConnect, address }: { onConnect: () => void; address?: string }) {
@@ -28,15 +29,15 @@ export function Nav({ onConnect, address }: { onConnect: () => void; address?: s
       }`}
     >
       <nav className="container-page flex h-16 items-center justify-between gap-6" aria-label="Main">
-        <a href="#top" aria-label="PharmaChain home">
+        <Link href="/" aria-label="PharmaChain home">
           <Logo />
-        </a>
+        </Link>
 
         <div className="hidden items-center gap-1 md:flex">
           {LINKS.map((l) => (
-            <a key={l.href} href={l.href} className="rounded-full px-3.5 py-2 text-[14.5px] text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink">
+            <Link key={l.href} href={l.href} className="rounded-full px-3.5 py-2 text-[14.5px] text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink">
               {l.label}
-            </a>
+            </Link>
           ))}
         </div>
 
@@ -62,9 +63,9 @@ export function Nav({ onConnect, address }: { onConnect: () => void; address?: s
         <div className="container-page pb-5 md:hidden">
           <div className="flex flex-col gap-1 border-t border-line pt-3">
             {LINKS.map((l) => (
-              <a key={l.href} href={l.href} onClick={() => setOpen(false)} className="rounded-xl px-3 py-3 text-[16px] hover:bg-ink/5">
+              <Link key={l.href} href={l.href} onClick={() => setOpen(false)} className="rounded-xl px-3 py-3 text-[16px] hover:bg-ink/5">
                 {l.label}
-              </a>
+              </Link>
             ))}
             <Button
               className="mt-2 w-full"

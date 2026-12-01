@@ -1,6 +1,6 @@
-import { Contract, JsonRpcProvider, type InterfaceAbi } from "ethers";
+import { Contract, EventLog, id, JsonRpcProvider, type InterfaceAbi, type Log } from "ethers";
 import { computeBatchId, formatDate, serialLeaf, shortHex } from "./batch";
-import type { BatchStatus, Organization, TraceLine, VerifyOutcome, VerifyRequest, VerifySource } from "./types";
+import type { BatchDetails, BatchStatus, Organization, RoleLabel, TraceLine, VerifyOutcome, VerifyRequest, VerifySource } from "./types";
 import { VERIFY_RESULT } from "./types";
 
 /**
@@ -16,6 +16,8 @@ interface Deployed {
 }
 export interface ContractsFile {
   chainId: number;
+  /** Block of the deployment: event queries start here (public RPCs limit block ranges). */
+  deployBlock?: number;
   BatchRegistry: Deployed;
   Custody: Deployed;
   SerialsAndRecall: Deployed;
@@ -45,7 +47,88 @@ export function createChainSource(cfg: ContractsFile): VerifySource {
   const custody = new Contract(cfg.Custody.address, cfg.Custody.abi, provider);
   const serials = new Contract(cfg.SerialsAndRecall.address, cfg.SerialsAndRecall.abi, provider);
 
+  const fromBlock = cfg.deployBlock ?? 0;
+  const blockTimes = new Map<number, number>();
+  const timeOf = async (log: Log) => {
+    if (!blockTimes.has(log.blockNumber)) blockTimes.set(log.blockNumber, (await provider.getBlock(log.blockNumber))?.timestamp ?? 0);
+    return blockTimes.get(log.blockNumber)!;
+  };
+  const args = (log: Log) => (log as EventLog).args;
+  const order = (a: Log, b: Log) => a.blockNumber - b.blockNumber || a.index - b.index;
+
+  const roleCache = new Map<string, RoleLabel | undefined>();
+  async function roleOf(address: string): Promise<RoleLabel | undefined> {
+    const key = address.toLowerCase();
+    if (!roleCache.has(key)) {
+      const known = organizations.find((o) => o.address.toLowerCase() === key)?.role;
+      let role = known;
+      if (!role) {
+        for (const r of ["PHARMACY", "DISTRIBUTOR", "MANUFACTURER", "REGULATOR"] as const) {
+          if (await registry.hasRole(id(r), address)) {
+            role = (r[0] + r.slice(1).toLowerCase()) as RoleLabel;
+            break;
+          }
+        }
+      }
+      roleCache.set(key, role);
+    }
+    return roleCache.get(key);
+  }
+
+  async function details(batchId: string): Promise<BatchDetails> {
+    const status: BatchStatus = VERIFY_RESULT[Number(await registry.verifyBatch(batchId))];
+    const explorerTx = cfg.chainId === SEPOLIA_CHAIN_ID ? "https://sepolia.etherscan.io/tx/" : undefined;
+    const empty: BatchDetails = { batchId, status, custody: [], recalls: [], serialsSet: false, soldCount: 0, explorerTx };
+    if (status === "NOT_FOUND") return empty;
+
+    const b = await registry.getBatch(batchId);
+    const batch = {
+      batchNumber: b.batchNumber as string,
+      drugName: b.drugName as string,
+      manufactureDate: Number(b.manufactureDate),
+      expiryDate: Number(b.expiryDate),
+      manufacturer: b.manufacturer as string,
+      currentOwner: b.currentOwner as string,
+    };
+
+    const [registered, initiated, accepted, cancelled, recallLogs, soldLogs, root] = await Promise.all([
+      registry.queryFilter(registry.filters.BatchRegistered(batchId), fromBlock),
+      custody.queryFilter(custody.filters.TransferInitiated(batchId), fromBlock),
+      custody.queryFilter(custody.filters.TransferAccepted(batchId), fromBlock),
+      custody.queryFilter(custody.filters.TransferCancelled(batchId), fromBlock),
+      serials.queryFilter(serials.filters.BatchRecallStatusChanged(batchId), fromBlock),
+      serials.queryFilter(serials.filters.SerialSold(batchId), fromBlock),
+      serials.serialsRoot(batchId) as Promise<string>,
+    ]);
+
+    const reg = registered[0];
+    const steps = [
+      { holder: batch.manufacturer, role: "Manufacturer" as RoleLabel, kind: "registered" as const, at: reg ? await timeOf(reg) : undefined, tx: reg?.transactionHash },
+      ...(await Promise.all(
+        accepted.sort(order).map(async (log) => ({
+          holder: String(args(log)[2]),
+          role: await roleOf(String(args(log)[2])),
+          kind: "received" as const,
+          at: await timeOf(log),
+          tx: log.transactionHash,
+        })),
+      )),
+    ];
+
+    // Pending = the latest initiation with no acceptance or cancellation after it.
+    const lastInit = initiated.sort(order).at(-1);
+    const closed = lastInit && [...accepted, ...cancelled].some((l) => order(l, lastInit) > 0);
+    const pending = lastInit && !closed ? { from: String(args(lastInit)[1]), to: String(args(lastInit)[2]), at: await timeOf(lastInit) } : undefined;
+
+    const recalls = await Promise.all(
+      recallLogs.sort(order).map(async (log) => ({ recalled: Boolean(args(log)[1]), by: String(args(log)[2]), at: await timeOf(log), tx: log.transactionHash })),
+    );
+
+    return { ...empty, batch, custody: steps, pending, recalls, serialsSet: !/^0x0+$/.test(root), soldCount: soldLogs.length };
+  }
+
   return {
+    details,
     mode: "chain",
     networkLabel: `${networkName(cfg.chainId)} · read-only`,
     manufacturers: organizations.filter((o) => o.role === "Manufacturer"),

@@ -47,7 +47,40 @@ export interface Organization {
   city?: string;
 }
 
+export type RoleLabel = Organization["role"];
+
+/** One holder in the custody chain. The first step is the registration by the manufacturer. */
+export interface CustodyStep {
+  holder: string;
+  role?: RoleLabel;
+  kind: "registered" | "received";
+  at?: number; // unix seconds
+  tx?: string;
+}
+
+export interface RecallEvent {
+  recalled: boolean; // false = recall lifted
+  by: string;
+  at?: number;
+  tx?: string;
+}
+
+export interface BatchDetails {
+  batchId: string;
+  status: BatchStatus;
+  batch?: BatchInfo;
+  custody: CustodyStep[];
+  pending?: { from: string; to: string; at?: number };
+  recalls: RecallEvent[];
+  serialsSet: boolean;
+  soldCount: number;
+  /** Base URL for transaction links, when the network has a public explorer. */
+  explorerTx?: string;
+}
+
 export interface VerifySource {
+  /** Everything known about one batch, for the Batch Details page. */
+  details(batchId: string): Promise<BatchDetails>;
   /** "demo" uses sample data in the browser; "chain" reads the deployed contracts. */
   mode: "demo" | "chain";
   networkLabel: string;

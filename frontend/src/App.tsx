@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Footer, CtaBand } from "./components/Footer";
+import { BatchPage } from "./components/BatchPage";
+import { CtaBand, Footer } from "./components/Footer";
 import { Hero } from "./components/Hero";
 import { HowItWorks } from "./components/HowItWorks";
 import { ConnectModal, ScanModal } from "./components/Modals";
@@ -8,10 +9,13 @@ import { Roles } from "./components/Roles";
 import { VerifySection } from "./components/VerifySection";
 import { WhyBlockchain } from "./components/WhyBlockchain";
 import { parseScannedCode, type ScannedCode } from "./lib/batch";
+import { matchRoute, navigate, usePath } from "./lib/router";
 import { useWallet } from "./lib/wallet";
 
 export default function App() {
   const wallet = useWallet();
+  const path = usePath();
+  const route = matchRoute(path);
   const [connectOpen, setConnectOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [scanned, setScanned] = useState<ScannedCode>();
@@ -27,10 +31,16 @@ export default function App() {
     }
   }, []);
 
+  // Opening the site directly on /#section: scroll once the page is rendered.
+  useEffect(() => {
+    if (window.location.hash) setTimeout(() => document.getElementById(window.location.hash.slice(1))?.scrollIntoView(), 30);
+  }, []);
+
   const onScanResult = useCallback((code: ScannedCode) => {
     setScanOpen(false);
+    if (route.name !== "home") navigate("/#verify");
     setScanned({ ...code });
-  }, []);
+  }, [route.name]);
 
   return (
     <>
@@ -38,14 +48,18 @@ export default function App() {
         Skip to verification
       </a>
       <Nav onConnect={() => setConnectOpen(true)} address={wallet.state.address} />
-      <main>
-        <Hero onScan={() => setScanOpen(true)} />
-        <VerifySection scanned={scanned} onScan={() => setScanOpen(true)} />
-        <HowItWorks />
-        <WhyBlockchain />
-        <Roles />
-        <CtaBand onScan={() => setScanOpen(true)} onConnect={() => setConnectOpen(true)} />
-      </main>
+      {route.name === "batch" ? (
+        <BatchPage batchId={route.batchId} />
+      ) : (
+        <main>
+          <Hero onScan={() => setScanOpen(true)} />
+          <VerifySection scanned={scanned} onScan={() => setScanOpen(true)} />
+          <HowItWorks />
+          <WhyBlockchain />
+          <Roles />
+          <CtaBand onScan={() => setScanOpen(true)} onConnect={() => setConnectOpen(true)} />
+        </main>
+      )}
       <Footer />
       <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} wallet={wallet} />
       <ScanModal open={scanOpen} onClose={() => setScanOpen(false)} onResult={onScanResult} />

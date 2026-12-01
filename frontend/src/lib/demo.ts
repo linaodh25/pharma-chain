@@ -1,6 +1,15 @@
 import { getAddress } from "ethers";
 import { computeBatchId, formatDate, serialLeaf, shortHex } from "./batch";
-import type { BatchInfo, BatchStatus, Organization, TraceLine, VerifyOutcome, VerifyRequest, VerifySource } from "./types";
+import type {
+  BatchDetails,
+  BatchInfo,
+  BatchStatus,
+  Organization,
+  TraceLine,
+  VerifyOutcome,
+  VerifyRequest,
+  VerifySource,
+} from "./types";
 
 /**
  * Sample data used until contracts.json is delivered by the blockchain team.
@@ -14,54 +23,86 @@ const ORGS: Organization[] = [
   { name: "Aurea Biologics", address: addr("0x9c1e3a5b7d9f0b2d4f6a8c0e1b3d5f7a9c2e4b61"), role: "Manufacturer", city: "Constantine" },
   { name: "Atlas Distribution", address: addr("0x4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d31"), role: "Distributor", city: "Blida" },
   { name: "Pharmacie Centrale", address: addr("0x6e8b0d2f4a6c8e1b3d5f7a9c2e4b6d8f0a1c3e51"), role: "Pharmacy", city: "Algiers" },
+  { name: "Pharmacie du Port", address: addr("0x8f0a2c4e6b8d0f1a3c5e7b9d2f4a6c8e0b1d3f71"), role: "Pharmacy", city: "Annaba" },
+  { name: "National Regulator (demo)", address: addr("0x1c3e5a7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a91"), role: "Regulator" },
 ];
 const org = (name: string) => ORGS.find((o) => o.name === name)!;
 
-const day = 86_400;
+const DAY = 86_400;
 const now = Math.floor(Date.now() / 1000);
+const ago = (days: number) => now - days * DAY;
 
 interface DemoBatch {
   info: BatchInfo;
   status: Exclude<BatchStatus, "NOT_FOUND" | "EXPIRED">;
   serials: Record<string, { soldBy?: string; soldOn?: string }>;
-  custody: string[];
+  custody: { name: string; daysAgo: number }[]; // first entry = manufacturer registering it
+  recalls: { recalled: boolean; by: string; daysAgo: number }[];
+  pending?: { from: string; to: string; daysAgo: number };
 }
 
 function batch(
   manufacturer: string,
   batchNumber: string,
   drugName: string,
-  mfgOffsetDays: number,
-  expOffsetDays: number,
-  extra: Partial<DemoBatch>,
+  expiresInDays: number,
+  rest: Omit<DemoBatch, "info" | "status"> & { status?: DemoBatch["status"] },
 ): [string, DemoBatch] {
   const m = org(manufacturer).address;
   const info: BatchInfo = {
     batchNumber,
     drugName,
-    manufactureDate: now + mfgOffsetDays * day,
-    expiryDate: now + expOffsetDays * day,
+    manufactureDate: ago(rest.custody[0].daysAgo + 2),
+    expiryDate: now + expiresInDays * DAY,
     manufacturer: m,
-    currentOwner: extra.custody?.at(-1) ?? m,
+    currentOwner: org(rest.custody.at(-1)!.name).address,
   };
-  return [computeBatchId(m, batchNumber), { info, status: "GENUINE", serials: {}, custody: [m], ...extra }];
+  return [computeBatchId(m, batchNumber), { status: "GENUINE", ...rest, info }];
 }
 
 const BATCHES = new Map<string, DemoBatch>([
-  batch("Helix Pharma", "AMX-2611-04", "Amoxicillin 500 mg", -40, 690, {
+  batch("Helix Pharma", "AMX-2611-04", "Amoxicillin 500 mg", 690, {
     serials: {
       "B-001-000118": {},
-      "B-001-000412": { soldBy: "Pharmacie Centrale", soldOn: formatDate(now - 3 * day) },
+      "B-001-000412": { soldBy: "Pharmacie Centrale", soldOn: formatDate(ago(3)) },
+      "B-001-000519": { soldBy: "Pharmacie Centrale", soldOn: formatDate(ago(2)) },
     },
-    custody: [org("Helix Pharma").address, org("Atlas Distribution").address, org("Pharmacie Centrale").address],
+    custody: [
+      { name: "Helix Pharma", daysAgo: 40 },
+      { name: "Atlas Distribution", daysAgo: 33 },
+      { name: "Pharmacie Centrale", daysAgo: 20 },
+    ],
+    recalls: [],
   }),
-  batch("Nordvale Laboratories", "PCM-2604-17", "Paracetamol 1 g", -120, 400, {
+  batch("Helix Pharma", "AMX-2611-05", "Amoxicillin 500 mg", 700, {
+    serials: { "B-002-000001": {} },
+    custody: [
+      { name: "Helix Pharma", daysAgo: 9 },
+      { name: "Atlas Distribution", daysAgo: 4 },
+    ],
+    pending: { from: "Atlas Distribution", to: "Pharmacie du Port", daysAgo: 1 },
+    recalls: [],
+  }),
+  batch("Nordvale Laboratories", "PCM-2604-17", "Paracetamol 1 g", 400, {
     status: "RECALLED",
-    custody: [org("Nordvale Laboratories").address, org("Atlas Distribution").address],
+    serials: {},
+    custody: [
+      { name: "Nordvale Laboratories", daysAgo: 118 },
+      { name: "Atlas Distribution", daysAgo: 101 },
+    ],
+    recalls: [
+      { recalled: true, by: "National Regulator (demo)", daysAgo: 64 },
+      { recalled: false, by: "National Regulator (demo)", daysAgo: 58 },
+      { recalled: true, by: "Nordvale Laboratories", daysAgo: 5 },
+    ],
   }),
-  batch("Aurea Biologics", "IBU-2310-02", "Ibuprofen 400 mg", -800, -12, {
+  batch("Aurea Biologics", "IBU-2310-02", "Ibuprofen 400 mg", -12, {
     serials: { "C-210-000007": {} },
-    custody: [org("Aurea Biologics").address, org("Pharmacie Centrale").address],
+    custody: [
+      { name: "Aurea Biologics", daysAgo: 790 },
+      { name: "Pharmacie Centrale", daysAgo: 760 },
+    ],
+    recalls: [],
   }),
 ]);
 
@@ -74,8 +115,12 @@ export const SAMPLES: { label: string; tone: "good" | "warn" | "bad"; req: Requi
   { label: "Unknown batch", tone: "bad", req: { manufacturer: org("Helix Pharma").address, batchNumber: "AMX-0000-00", serial: "" } },
 ];
 
+/** Demo batch ids, handy for links (e.g. the "in transit" batch). */
+export const DEMO_BATCH_IDS = [...BATCHES.keys()];
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ENUM_LABEL: Record<BatchStatus, string> = { NOT_FOUND: "0 NotFound", GENUINE: "1 Genuine", RECALLED: "2 Recalled", EXPIRED: "3 Expired" };
+const statusOf = (b?: DemoBatch): BatchStatus => (!b ? "NOT_FOUND" : b.status === "RECALLED" ? "RECALLED" : b.info.expiryDate < now ? "EXPIRED" : "GENUINE");
 
 export const demoSource: VerifySource = {
   mode: "demo",
@@ -89,16 +134,17 @@ export const demoSource: VerifySource = {
     await wait(320);
 
     const b = BATCHES.get(batchId);
-    const status: BatchStatus = !b ? "NOT_FOUND" : b.status === "RECALLED" ? "RECALLED" : b.info.expiryDate < now ? "EXPIRED" : "GENUINE";
+    const status = statusOf(b);
     onTrace({ call: "registry.verifyBatch(batchId)", value: ENUM_LABEL[status], tone: status === "GENUINE" ? "good" : status === "EXPIRED" ? "warn" : "bad" });
     if (!b) return { batchId, status };
     await wait(260);
 
     onTrace({ call: "registry.getBatch(batchId)", value: `"${b.info.drugName}" · exp ${formatDate(b.info.expiryDate)}`, tone: "neutral" });
     await wait(220);
-    onTrace({ call: "custody.getCustodyHistory(batchId)", value: `${b.custody.length} holder${b.custody.length > 1 ? "s" : ""}`, tone: "neutral" });
+    const custody = b.custody.map((c) => org(c.name).address);
+    onTrace({ call: "custody.getCustodyHistory(batchId)", value: `${custody.length} holder${custody.length > 1 ? "s" : ""}`, tone: "neutral" });
 
-    const out: VerifyOutcome = { batchId, status, batch: b.info, custody: b.custody };
+    const out: VerifyOutcome = { batchId, status, batch: b.info, custody };
     const serial = req.serial?.trim();
     if (!serial) return out;
 
@@ -118,5 +164,27 @@ export const demoSource: VerifySource = {
     });
     if (s?.soldBy) onTrace({ call: "SerialSold(batchId, leaf)", value: shortHex(serialLeaf(batchId, serial), 10, 6), tone: "neutral" });
     return out;
+  },
+
+  async details(batchId: string): Promise<BatchDetails> {
+    await wait(450);
+    const b = BATCHES.get(batchId.toLowerCase()) ?? BATCHES.get(batchId);
+    const status = statusOf(b);
+    if (!b) return { batchId, status, custody: [], recalls: [], serialsSet: false, soldCount: 0 };
+    return {
+      batchId,
+      status,
+      batch: b.info,
+      custody: b.custody.map((c, i) => ({
+        holder: org(c.name).address,
+        role: org(c.name).role,
+        kind: i === 0 ? "registered" : "received",
+        at: ago(c.daysAgo),
+      })),
+      pending: b.pending && { from: org(b.pending.from).address, to: org(b.pending.to).address, at: ago(b.pending.daysAgo) },
+      recalls: b.recalls.map((r) => ({ recalled: r.recalled, by: org(r.by).address, at: ago(r.daysAgo) })),
+      serialsSet: Object.keys(b.serials).length > 0,
+      soldCount: Object.values(b.serials).filter((s) => s.soldBy).length,
+    };
   },
 };

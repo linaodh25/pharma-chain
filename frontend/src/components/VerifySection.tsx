@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowRight, BadgeCheck, Ban, Box, CircleHelp, Clock, Loa
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatDate, normalizeAddress, shortHex, type ScannedCode } from "../lib/batch";
 import { SAMPLES } from "../lib/demo";
+import { batchPath, Link } from "../lib/router";
 import { source } from "../lib/source";
 import type { TraceLine, VerifyOutcome, VerifyRequest } from "../lib/types";
 import { verdictFor, type Tone } from "../lib/verdict";
@@ -268,8 +269,13 @@ function ResultPanel({ loading, outcome, error }: { loading: boolean; outcome?: 
         </div>
       )}
 
-      <div className="border-t border-line px-6 py-3.5 sm:px-7">
-        <p className="truncate font-mono text-[12px] text-faint">batchId {outcome.batchId}</p>
+      <div className="flex items-center justify-between gap-4 border-t border-line px-6 py-3.5 sm:px-7">
+        <p className="min-w-0 truncate font-mono text-[12px] text-faint">batchId {outcome.batchId}</p>
+        {b && (
+          <Link href={batchPath(outcome.batchId)} className="inline-flex shrink-0 items-center gap-1 text-[14px] font-medium text-leaf hover:underline">
+            See full history <ArrowRight className="size-3.5" />
+          </Link>
+        )}
       </div>
     </div>
   );
