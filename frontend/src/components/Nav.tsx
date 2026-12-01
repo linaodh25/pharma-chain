@@ -1,7 +1,7 @@
 import { Menu, Wallet, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { shortHex } from "../lib/batch";
-import { Link } from "../lib/router";
+import { Link, usePath } from "../lib/router";
 import { Button, Logo } from "./ui";
 
 const LINKS = [
@@ -14,6 +14,8 @@ const LINKS = [
 export function Nav({ onConnect, address }: { onConnect: () => void; address?: string }) {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  const path = usePath();
+  useEffect(() => setOpen(false), [path]); // close the phone menu when the page changes
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);

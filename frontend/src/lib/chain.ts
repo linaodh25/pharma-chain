@@ -129,6 +129,7 @@ export function createChainSource(cfg: ContractsFile): VerifySource {
 
   return {
     details,
+    batchExists: (batchId: string) => registry.batchExists(batchId) as Promise<boolean>,
     mode: "chain",
     networkLabel: `${networkName(cfg.chainId)} · read-only`,
     manufacturers: organizations.filter((o) => o.role === "Manufacturer"),

@@ -26,9 +26,12 @@ export function usePath(): string {
   return path;
 }
 
-export type Route = { name: "home" } | { name: "batch"; batchId: string };
+export type Route = { name: "home" } | { name: "batch"; batchId: string } | { name: "register" };
+
+export const REGISTER_PATH = "/app/batches/new";
 
 export function matchRoute(path: string): Route {
+  if (path.replace(/\/$/, "") === REGISTER_PATH) return { name: "register" };
   const m = path.match(/^\/batch\/([^/]+)\/?$/);
   if (m) return { name: "batch", batchId: decodeURIComponent(m[1]) };
   return { name: "home" }; // "/" and "/verify" both show the landing page

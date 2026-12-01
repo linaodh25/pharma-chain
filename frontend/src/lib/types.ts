@@ -78,7 +78,15 @@ export interface BatchDetails {
   explorerTx?: string;
 }
 
+export interface RegisterInput {
+  batchNumber: string;
+  drugName: string;
+  manufactureDate: number; // unix seconds
+  expiryDate: number; // unix seconds
+}
+
 export interface VerifySource {
+  batchExists(batchId: string): Promise<boolean>;
   /** Everything known about one batch, for the Batch Details page. */
   details(batchId: string): Promise<BatchDetails>;
   /** "demo" uses sample data in the browser; "chain" reads the deployed contracts. */

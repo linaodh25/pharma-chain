@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { BatchPage } from "./components/BatchPage";
+import { RegisterBatchPage } from "./components/RegisterBatchPage";
 import { CtaBand, Footer } from "./components/Footer";
 import { Hero } from "./components/Hero";
 import { HowItWorks } from "./components/HowItWorks";
@@ -50,6 +51,8 @@ export default function App() {
       <Nav onConnect={() => setConnectOpen(true)} address={wallet.state.address} />
       {route.name === "batch" ? (
         <BatchPage batchId={route.batchId} />
+      ) : route.name === "register" ? (
+        <RegisterBatchPage wallet={wallet} onConnect={() => setConnectOpen(true)} />
       ) : (
         <main>
           <Hero onScan={() => setScanOpen(true)} />

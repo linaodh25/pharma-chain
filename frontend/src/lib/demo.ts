@@ -5,6 +5,7 @@ import type {
   BatchInfo,
   BatchStatus,
   Organization,
+  RegisterInput,
   TraceLine,
   VerifyOutcome,
   VerifyRequest,
@@ -106,6 +107,43 @@ const BATCHES = new Map<string, DemoBatch>([
   }),
 ]);
 
+/** In demo mode the workspace acts as this manufacturer (no real wallet needed). */
+export const DEMO_MANUFACTURER = org("Helix Pharma");
+
+/** Batches registered from the demo workspace survive a page reload in this tab. */
+const STORE_KEY = "pc-demo-batches";
+try {
+  const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) ?? "[]") as [string, DemoBatch][];
+  saved.forEach(([id, b]) => BATCHES.set(id, b));
+} catch {
+  /* storage unavailable: demo batches only live until reload */
+}
+
+/** Simulates registerBatch: same checks as the contract, then a fake confirmation delay. */
+export async function demoRegisterBatch(input: RegisterInput, onSent: (txHash?: string) => void) {
+  await wait(900); // "confirm in wallet"
+  if (input.expiryDate <= input.manufactureDate) throw { revert: { name: "InvalidDates" } };
+  const batchId = computeBatchId(DEMO_MANUFACTURER.address, input.batchNumber);
+  if (BATCHES.has(batchId)) throw { revert: { name: "BatchAlreadyExists" } };
+  onSent();
+  await wait(1400); // "mined"
+  const b: DemoBatch = {
+    info: { ...input, manufacturer: DEMO_MANUFACTURER.address, currentOwner: DEMO_MANUFACTURER.address },
+    status: "GENUINE",
+    serials: {},
+    custody: [{ name: DEMO_MANUFACTURER.name, daysAgo: 0 }],
+    recalls: [],
+  };
+  BATCHES.set(batchId, b);
+  try {
+    const mine = [...BATCHES.entries()].filter(([, x]) => x.custody[0].daysAgo === 0);
+    sessionStorage.setItem(STORE_KEY, JSON.stringify(mine));
+  } catch {
+    /* ignore */
+  }
+  return { batchId };
+}
+
 export const SAMPLES: { label: string; tone: "good" | "warn" | "bad"; req: Required<Pick<VerifyRequest, "manufacturer" | "batchNumber">> & { serial: string } }[] = [
   { label: "Genuine box", tone: "good", req: { manufacturer: org("Helix Pharma").address, batchNumber: "AMX-2611-04", serial: "B-001-000118" } },
   { label: "Already sold", tone: "warn", req: { manufacturer: org("Helix Pharma").address, batchNumber: "AMX-2611-04", serial: "B-001-000412" } },
@@ -164,6 +202,10 @@ export const demoSource: VerifySource = {
     });
     if (s?.soldBy) onTrace({ call: "SerialSold(batchId, leaf)", value: shortHex(serialLeaf(batchId, serial), 10, 6), tone: "neutral" });
     return out;
+  },
+
+  async batchExists(batchId: string) {
+    return BATCHES.has(batchId.toLowerCase()) || BATCHES.has(batchId);
   },
 
   async details(batchId: string): Promise<BatchDetails> {

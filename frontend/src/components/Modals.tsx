@@ -2,10 +2,11 @@ import { AlertTriangle, ArrowRight, Camera, Check, ExternalLink, Loader2, Wallet
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { parseScannedCode, type ScannedCode } from "../lib/batch";
 import { deployed, networkName } from "../lib/chain";
+import { Link, REGISTER_PATH } from "../lib/router";
 import type { useWallet } from "../lib/wallet";
 import { Address, Button } from "./ui";
 
-function Dialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+export function Dialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -96,6 +97,20 @@ export function ConnectModal({ open, onClose, wallet }: { open: boolean; onClose
             Disconnect
           </button>
         </div>
+      )}
+
+      {(!deployed || state.roles?.includes("MANUFACTURER")) && (
+        <Link
+          href={REGISTER_PATH}
+          onClick={onClose}
+          className="mt-5 flex items-center justify-between gap-3 rounded-2xl border border-line px-4 py-3.5 transition-colors hover:border-leaf hover:bg-canvas"
+        >
+          <span>
+            <span className="block text-[15px] font-medium">{deployed ? "Register a batch" : "Try the manufacturer workspace"}</span>
+            <span className="block text-[13px] text-muted">{deployed ? "Manufacturer workspace" : "Demo mode, no wallet needed"}</span>
+          </span>
+          <ArrowRight className="size-4 text-faint" />
+        </Link>
       )}
 
       <p className="mt-6 border-t border-line pt-4 font-mono text-[12px] text-faint">
