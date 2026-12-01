@@ -1,8 +1,10 @@
 import { BrowserProvider, Contract, Interface } from "ethers";
 import { computeBatchId } from "./batch";
 import { deployed, SEPOLIA_CHAIN_ID } from "./chain";
-import { DEMO_MANUFACTURER, demoRegisterBatch } from "./demo";
+import { DEMO_MANUFACTURER, demoRegisterBatch, demoSerialList, demoSetSerials } from "./demo";
 import { friendlyError } from "./errors";
+import { buildSerialsTree } from "./merkle";
+import { loadSerialList, saveSerialList, type SerialList } from "./serialStore";
 import type { RegisterInput } from "./types";
 
 /** Write actions. Demo mode simulates them; with contracts.json they go through MetaMask. */
@@ -41,4 +43,30 @@ export async function registerBatch(input: RegisterInput, onSent: (txHash?: stri
     }
   }
   return { batchId: computeBatchId(await signer.getAddress(), input.batchNumber), txHash: tx.hash };
+}
+
+/**
+ * setSerialsRoot(batchId, root): publish the serial numbers of a batch as one Merkle root.
+ * The list is saved off-chain first (this browser), so the labels can be printed again later.
+ */
+export async function publishSerials(batchId: string, serials: string[], onSent: (txHash?: string) => void): Promise<{ root: string; txHash?: string }> {
+  const { root } = buildSerialsTree(batchId, serials);
+  saveSerialList({ batchId, root, serials, savedAt: Date.now() });
+  if (isDemo) {
+    await demoSetSerials(batchId, serials, onSent);
+    return { root };
+  }
+  const { contract } = await signerContract("SerialsAndRecall");
+  const tx = await contract.setSerialsRoot(batchId, root);
+  onSent(tx.hash);
+  await tx.wait();
+  return { root, txHash: tx.hash };
+}
+
+/** The serial list behind a published root, if this browser has it (or the demo data). */
+export function serialListFor(batchId: string, root: string): SerialList | undefined {
+  const local = loadSerialList(batchId);
+  if (local && local.root.toLowerCase() === root.toLowerCase()) return local;
+  const demo = isDemo ? demoSerialList(batchId) : undefined;
+  return demo ? { batchId, root, serials: demo, savedAt: 0 } : undefined;
 }

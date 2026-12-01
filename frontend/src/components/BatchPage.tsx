@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { formatDate, isBatchId, shortHex } from "../lib/batch";
-import { Link } from "../lib/router";
+import { Link, serialsPath } from "../lib/router";
 import { source } from "../lib/source";
 import type { BatchDetails, RoleLabel, VerifyOutcome } from "../lib/types";
 import { verdictFor, type Tone } from "../lib/verdict";
@@ -37,7 +37,8 @@ const STATUS_BANNER: Record<BatchDetails["status"], { tone: Tone; icon: LucideIc
 
 const name = (a: string) => source.nameOf(a) ?? shortHex(a);
 
-export function BatchPage({ batchId }: { batchId: string }) {
+/** `viewer` = connected wallet (or the demo manufacturer): shows owner-only shortcuts. */
+export function BatchPage({ batchId, viewer }: { batchId: string; viewer?: string }) {
   const [details, setDetails] = useState<BatchDetails>();
   const [error, setError] = useState<string>();
   const valid = isBatchId(batchId);
@@ -83,14 +84,14 @@ export function BatchPage({ batchId }: { batchId: string }) {
             <p className="mt-4 font-mono text-[12.5px] break-all text-faint">batchId {batchId}</p>
           </>
         ) : (
-          <Loaded d={details} />
+          <Loaded d={details} viewer={viewer} />
         )}
       </div>
     </main>
   );
 }
 
-function Loaded({ d }: { d: BatchDetails }) {
+function Loaded({ d, viewer }: { d: BatchDetails; viewer?: string }) {
   const b = d.batch!;
   const daysLeft = Math.ceil((b.expiryDate * 1000 - Date.now()) / 86_400_000);
   const banner = STATUS_BANNER[d.status];
@@ -128,7 +129,19 @@ function Loaded({ d }: { d: BatchDetails }) {
                 }
               />
               <Row k="Current holder" v={name(b.currentOwner)} />
-              <Row k="Serial numbers" v={d.serialsSet ? <Yes>Published</Yes> : <span className="text-faint">Not published</span>} />
+              <Row
+                k="Serial numbers"
+                v={
+                  <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
+                    {d.serialsSet ? <Yes>Published</Yes> : <span className="text-faint">Not published</span>}
+                    {viewer?.toLowerCase() === b.manufacturer.toLowerCase() && (
+                      <Link href={serialsPath(d.batchId)} className="text-[13.5px] text-leaf hover:underline">
+                        {d.serialsSet ? "Labels →" : "Add →"}
+                      </Link>
+                    )}
+                  </span>
+                }
+              />
               <Row k="Boxes sold" v={d.serialsSet ? d.soldCount : "–"} />
             </dl>
             <p className="mt-4 text-[12.5px] text-faint">Batch id</p>

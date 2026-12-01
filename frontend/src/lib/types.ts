@@ -87,6 +87,8 @@ export interface RegisterInput {
 
 export interface VerifySource {
   batchExists(batchId: string): Promise<boolean>;
+  /** Merkle root of the batch's serial numbers, or undefined when not published yet. */
+  serialsRoot(batchId: string): Promise<string | undefined>;
   /** Everything known about one batch, for the Batch Details page. */
   details(batchId: string): Promise<BatchDetails>;
   /** "demo" uses sample data in the browser; "chain" reads the deployed contracts. */

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BatchPage } from "./components/BatchPage";
 import { RegisterBatchPage } from "./components/RegisterBatchPage";
+import { SerialsPage } from "./components/SerialsPage";
 import { CtaBand, Footer } from "./components/Footer";
 import { Hero } from "./components/Hero";
 import { HowItWorks } from "./components/HowItWorks";
@@ -9,6 +10,7 @@ import { Nav } from "./components/Nav";
 import { Roles } from "./components/Roles";
 import { VerifySection } from "./components/VerifySection";
 import { WhyBlockchain } from "./components/WhyBlockchain";
+import { demoIdentity, isDemo } from "./lib/actions";
 import { parseScannedCode, type ScannedCode } from "./lib/batch";
 import { matchRoute, navigate, usePath } from "./lib/router";
 import { useWallet } from "./lib/wallet";
@@ -50,7 +52,9 @@ export default function App() {
       </a>
       <Nav onConnect={() => setConnectOpen(true)} address={wallet.state.address} />
       {route.name === "batch" ? (
-        <BatchPage batchId={route.batchId} />
+        <BatchPage batchId={route.batchId} viewer={isDemo ? demoIdentity.address : wallet.state.address} />
+      ) : route.name === "serials" ? (
+        <SerialsPage key={route.batchId} batchId={route.batchId} wallet={wallet} onConnect={() => setConnectOpen(true)} />
       ) : route.name === "register" ? (
         <RegisterBatchPage wallet={wallet} onConnect={() => setConnectOpen(true)} />
       ) : (

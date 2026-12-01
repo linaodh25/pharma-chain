@@ -1,5 +1,6 @@
 import { getAddress } from "ethers";
 import { computeBatchId, formatDate, serialLeaf, shortHex } from "./batch";
+import { buildSerialsTree } from "./merkle";
 import type {
   BatchDetails,
   BatchInfo,
@@ -135,13 +136,38 @@ export async function demoRegisterBatch(input: RegisterInput, onSent: (txHash?: 
     recalls: [],
   };
   BATCHES.set(batchId, b);
+  persist();
+  return { batchId };
+}
+
+function persist() {
   try {
     const mine = [...BATCHES.entries()].filter(([, x]) => x.custody[0].daysAgo === 0);
     sessionStorage.setItem(STORE_KEY, JSON.stringify(mine));
   } catch {
     /* ignore */
   }
-  return { batchId };
+}
+
+const findBatch = (batchId: string) => BATCHES.get(batchId.toLowerCase()) ?? BATCHES.get(batchId);
+
+/** Serial list of a demo batch (the demo keeps the plain list instead of only the root). */
+export function demoSerialList(batchId: string): string[] | undefined {
+  const keys = Object.keys(findBatch(batchId)?.serials ?? {});
+  return keys.length ? keys : undefined;
+}
+
+/** Simulates setSerialsRoot with the same checks as the contract. */
+export async function demoSetSerials(batchId: string, serials: string[], onSent: (txHash?: string) => void) {
+  await wait(900);
+  const b = findBatch(batchId);
+  if (!b) throw { revert: { name: "BatchNotFound" } };
+  if (b.info.manufacturer !== DEMO_MANUFACTURER.address) throw { revert: { name: "NotAuthorized" } };
+  if (Object.keys(b.serials).length) throw { revert: { name: "RootAlreadySet" } };
+  onSent();
+  await wait(1400);
+  b.serials = Object.fromEntries(serials.map((s) => [s, {}]));
+  persist();
 }
 
 export const SAMPLES: { label: string; tone: "good" | "warn" | "bad"; req: Required<Pick<VerifyRequest, "manufacturer" | "batchNumber">> & { serial: string } }[] = [
@@ -205,12 +231,17 @@ export const demoSource: VerifySource = {
   },
 
   async batchExists(batchId: string) {
-    return BATCHES.has(batchId.toLowerCase()) || BATCHES.has(batchId);
+    return !!findBatch(batchId);
+  },
+
+  async serialsRoot(batchId: string) {
+    const list = demoSerialList(batchId);
+    return list ? buildSerialsTree(batchId, list).root : undefined;
   },
 
   async details(batchId: string): Promise<BatchDetails> {
     await wait(450);
-    const b = BATCHES.get(batchId.toLowerCase()) ?? BATCHES.get(batchId);
+    const b = findBatch(batchId);
     const status = statusOf(b);
     if (!b) return { batchId, status, custody: [], recalls: [], serialsSet: false, soldCount: 0 };
     return {

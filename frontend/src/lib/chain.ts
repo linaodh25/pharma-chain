@@ -2,6 +2,7 @@ import { Contract, EventLog, id, JsonRpcProvider, type InterfaceAbi, type Log } 
 import { computeBatchId, formatDate, serialLeaf, shortHex } from "./batch";
 import type { BatchDetails, BatchStatus, Organization, RoleLabel, TraceLine, VerifyOutcome, VerifyRequest, VerifySource } from "./types";
 import { VERIFY_RESULT } from "./types";
+import { findProof } from "./serialStore";
 
 /**
  * Reads the deployed contracts. Enabled automatically once the blockchain team
@@ -130,6 +131,10 @@ export function createChainSource(cfg: ContractsFile): VerifySource {
   return {
     details,
     batchExists: (batchId: string) => registry.batchExists(batchId) as Promise<boolean>,
+    async serialsRoot(batchId: string) {
+      const root: string = await serials.serialsRoot(batchId);
+      return /^0x0+$/.test(root) ? undefined : root;
+    },
     mode: "chain",
     networkLabel: `${networkName(cfg.chainId)} · read-only`,
     manufacturers: organizations.filter((o) => o.role === "Manufacturer"),
@@ -169,13 +174,24 @@ export function createChainSource(cfg: ContractsFile): VerifySource {
         onTrace({ call: "serials.serialsRoot(batchId)", value: "0x0 (not published)", tone: "warn" });
         return out;
       }
-      if (!req.proof) {
-        out.serialCheck = { state: "no-proof" };
-        onTrace({ call: "serials.verifySerial(…)", value: "needs the proof from the box QR", tone: "warn" });
-        return out;
+      let proof = req.proof;
+      if (!proof) {
+        const found = await findProof(batchId, serial, root);
+        if (found === null) {
+          out.serialCheck = { state: "invalid" };
+          onTrace({ call: "serial store: proof(batchId, serial)", value: "not in this batch's list", tone: "bad" });
+          return out;
+        }
+        if (!found) {
+          out.serialCheck = { state: "no-proof" };
+          onTrace({ call: "serials.verifySerial(…)", value: "needs the proof from the box QR", tone: "warn" });
+          return out;
+        }
+        proof = found;
+        onTrace({ call: "serial store: proof(batchId, serial)", value: `${proof.length} hashes`, tone: "neutral" });
       }
 
-      const [valid, sold]: [boolean, boolean] = await serials.verifySerial(batchId, serial, req.proof);
+      const [valid, sold]: [boolean, boolean] = await serials.verifySerial(batchId, serial, proof);
       onTrace({ call: "serials.verifySerial(batchId, serial, proof)", value: `(${valid}, ${sold})`, tone: !valid ? "bad" : sold ? "warn" : "good" });
       if (!valid) {
         out.serialCheck = { state: "invalid" };

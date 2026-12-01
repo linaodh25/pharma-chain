@@ -1,4 +1,5 @@
 import { AbiCoder, getAddress, isAddress, keccak256 } from "ethers";
+import { decodeProof } from "./merkle";
 
 const coder = AbiCoder.defaultAbiCoder();
 
@@ -61,7 +62,9 @@ export function parseScannedCode(raw: string): ScannedCode | null {
     const url = new URL(text, window.location.origin);
     const b = url.searchParams.get("b");
     const s = url.searchParams.get("s") ?? undefined;
-    if (b && isBatchId(b)) return { batchId: b, serial: s };
+    const p = url.searchParams.get("p");
+    const proof = p !== null && s ? decodeProof(p) : undefined;
+    if (b && isBatchId(b)) return { batchId: b, serial: s, proof };
   } catch {
     /* not a URL */
   }

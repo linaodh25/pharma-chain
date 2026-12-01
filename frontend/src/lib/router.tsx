@@ -26,18 +26,21 @@ export function usePath(): string {
   return path;
 }
 
-export type Route = { name: "home" } | { name: "batch"; batchId: string } | { name: "register" };
+export type Route = { name: "home" } | { name: "batch"; batchId: string } | { name: "register" } | { name: "serials"; batchId: string };
 
 export const REGISTER_PATH = "/app/batches/new";
 
 export function matchRoute(path: string): Route {
   if (path.replace(/\/$/, "") === REGISTER_PATH) return { name: "register" };
+  const sm = path.match(/^\/app\/batches\/([^/]+)\/serials\/?$/);
+  if (sm) return { name: "serials", batchId: decodeURIComponent(sm[1]) };
   const m = path.match(/^\/batch\/([^/]+)\/?$/);
   if (m) return { name: "batch", batchId: decodeURIComponent(m[1]) };
   return { name: "home" }; // "/" and "/verify" both show the landing page
 }
 
 export const batchPath = (batchId: string) => `/batch/${batchId}`;
+export const serialsPath = (batchId: string) => `/app/batches/${batchId}/serials`;
 
 /** <a> that navigates without a page reload (keeps normal behaviour for new-tab clicks). */
 export function Link({ href, onClick, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
