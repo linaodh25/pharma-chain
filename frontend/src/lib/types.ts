@@ -85,12 +85,59 @@ export interface RegisterInput {
   expiryDate: number; // unix seconds
 }
 
+/** One readable line of the audit trail (Website spec A10), built from contract events. */
+export type ActivityType =
+  | "registered"
+  | "serials"
+  | "transfer-started"
+  | "transfer-accepted"
+  | "transfer-cancelled"
+  | "sold"
+  | "recalled"
+  | "unrecalled"
+  | "role-granted"
+  | "role-revoked"
+  | "module";
+
+export interface ActivityEvent {
+  type: ActivityType;
+  at?: number;
+  tx?: string;
+  batchId?: string;
+  /** Addresses involved, the one who acted first. */
+  actors: string[];
+  /** Extra text: role name, module status, serial count… */
+  detail?: string;
+}
+
+export interface RoleHolder {
+  address: string;
+  role: RoleLabel;
+  at?: number;
+}
+
+export interface ModuleInfo {
+  name: "Custody" | "SerialsAndRecall";
+  address: string;
+  allowed: boolean;
+}
+
 export interface VerifySource {
   batchExists(batchId: string): Promise<boolean>;
   /** Merkle root of the batch's serial numbers, or undefined when not published yet. */
   serialsRoot(batchId: string): Promise<string | undefined>;
   /** Everything known about one batch, for the Batch Details page. */
   details(batchId: string): Promise<BatchDetails>;
+  /** Every registered batch (rebuilt from BatchRegistered events on a real network). */
+  listBatches(): Promise<BatchDetails[]>;
+  /** Every contract event as an audit trail, newest first. */
+  activity(): Promise<ActivityEvent[]>;
+  /** Current role holders (rebuilt from RoleGranted / RoleRevoked: AccessControl cannot list them). */
+  roleHolders(): Promise<RoleHolder[]>;
+  /** Contract addresses and module status of Custody and SerialsAndRecall. */
+  system(): Promise<{ registry: string; modules: ModuleInfo[] }>;
+  /** Organisation directory (off-chain): address → name, role, city. */
+  directory(): Organization[];
   /** "demo" uses sample data in the browser; "chain" reads the deployed contracts. */
   mode: "demo" | "chain";
   networkLabel: string;

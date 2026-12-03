@@ -1,6 +1,7 @@
 import { Contract, EventLog, id, JsonRpcProvider, type InterfaceAbi, type Log } from "ethers";
 import { computeBatchId, formatDate, serialLeaf, shortHex } from "./batch";
-import type { BatchDetails, BatchStatus, Organization, RoleLabel, TraceLine, VerifyOutcome, VerifyRequest, VerifySource } from "./types";
+import { mergeDirectory } from "./directory";
+import type { ActivityEvent, BatchDetails, BatchStatus, Organization, RoleHolder, RoleLabel, TraceLine, VerifyOutcome, VerifyRequest, VerifySource } from "./types";
 import { VERIFY_RESULT } from "./types";
 import { findProof } from "./serialStore";
 
@@ -128,8 +129,103 @@ export function createChainSource(cfg: ContractsFile): VerifySource {
     return { ...empty, batch, custody: steps, pending, recalls, serialsSet: !/^0x0+$/.test(root), soldCount: soldLogs.length };
   }
 
+  const ROLE_BY_HASH = new Map<string, RoleLabel>(
+    (["Regulator", "Manufacturer", "Distributor", "Pharmacy"] as const).map((r) => [id(r.toUpperCase()).toLowerCase(), r]),
+  );
+  const directory = () => mergeDirectory(organizations);
+  const nameOf = (a: string) => directory().find((o) => o.address.toLowerCase() === a.toLowerCase())?.name;
+
+  /** Every event of the three contracts, oldest first (the event indexer of section 6, done in the browser). */
+  async function activity(): Promise<ActivityEvent[]> {
+    const [regLogs, custodyLogs, serialLogs] = await Promise.all([
+      registry.queryFilter("*", fromBlock),
+      custody.queryFilter("*", fromBlock),
+      serials.queryFilter("*", fromBlock),
+    ]);
+    const all = [...regLogs, ...custodyLogs, ...serialLogs].filter((l): l is EventLog => "eventName" in l).sort(order);
+    const out: ActivityEvent[] = [];
+    for (const log of all) {
+      const a = log.args;
+      const base = { at: await timeOf(log), tx: log.transactionHash };
+      switch (log.eventName) {
+        case "BatchRegistered":
+          out.push({ ...base, type: "registered", batchId: a[0], actors: [a[1]], detail: `${a[3]} · ${a[2]}` });
+          break;
+        case "SerialsRootSet":
+          out.push({ ...base, type: "serials", batchId: a[0], actors: [(await log.getTransaction()).from] });
+          break;
+        case "TransferInitiated":
+          out.push({ ...base, type: "transfer-started", batchId: a[0], actors: [a[1], a[2]] });
+          break;
+        case "TransferAccepted":
+          out.push({ ...base, type: "transfer-accepted", batchId: a[0], actors: [a[2], a[1]] });
+          break;
+        case "TransferCancelled":
+          out.push({ ...base, type: "transfer-cancelled", batchId: a[0], actors: [a[1]] });
+          break;
+        case "SerialSold":
+          out.push({ ...base, type: "sold", batchId: a[0], actors: [a[2]] });
+          break;
+        case "BatchRecallStatusChanged":
+          out.push({ ...base, type: a[1] ? "recalled" : "unrecalled", batchId: a[0], actors: [a[2]] });
+          break;
+        case "RoleGranted":
+        case "RoleRevoked": {
+          const role = ROLE_BY_HASH.get(String(a[0]).toLowerCase());
+          if (role) out.push({ ...base, type: log.eventName === "RoleGranted" ? "role-granted" : "role-revoked", actors: [a[2], a[1]], detail: role });
+          break;
+        }
+        case "ModuleSet": {
+          const which = String(a[0]).toLowerCase() === cfg.Custody.address.toLowerCase() ? "Custody" : String(a[0]).toLowerCase() === cfg.SerialsAndRecall.address.toLowerCase() ? "SerialsAndRecall" : shortHex(a[0]);
+          out.push({ ...base, type: "module", actors: [(await log.getTransaction()).from, a[0]], detail: `${which} ${a[1] ? "allowed" : "disabled"}` });
+          break;
+        }
+      }
+    }
+    return out.reverse();
+  }
+
+  /** AccessControl cannot list role holders: replay RoleGranted / RoleRevoked in order. */
+  async function roleHolders(): Promise<RoleHolder[]> {
+    const [granted, revoked] = await Promise.all([
+      registry.queryFilter(registry.filters.RoleGranted(), fromBlock),
+      registry.queryFilter(registry.filters.RoleRevoked(), fromBlock),
+    ]);
+    const current = new Map<string, RoleHolder>();
+    for (const log of [...granted, ...revoked].sort(order)) {
+      const a = args(log);
+      const role = ROLE_BY_HASH.get(String(a[0]).toLowerCase());
+      if (!role) continue;
+      const key = `${role}:${String(a[1]).toLowerCase()}`;
+      if ((log as EventLog).eventName === "RoleGranted") current.set(key, { address: String(a[1]), role, at: await timeOf(log) });
+      else current.delete(key);
+    }
+    return [...current.values()];
+  }
+
+  async function system() {
+    const [c, s] = await Promise.all([registry.isModule(cfg.Custody.address) as Promise<boolean>, registry.isModule(cfg.SerialsAndRecall.address) as Promise<boolean>]);
+    return {
+      registry: cfg.BatchRegistry.address,
+      modules: [
+        { name: "Custody" as const, address: cfg.Custody.address, allowed: c },
+        { name: "SerialsAndRecall" as const, address: cfg.SerialsAndRecall.address, allowed: s },
+      ],
+    };
+  }
+
+  async function listBatches(): Promise<BatchDetails[]> {
+    const logs = await registry.queryFilter(registry.filters.BatchRegistered(), fromBlock);
+    return Promise.all(logs.sort(order).map((log) => details(String(args(log)[0]))));
+  }
+
   return {
     details,
+    listBatches,
+    activity,
+    roleHolders,
+    system,
+    directory,
     batchExists: (batchId: string) => registry.batchExists(batchId) as Promise<boolean>,
     async serialsRoot(batchId: string) {
       const root: string = await serials.serialsRoot(batchId);
@@ -137,8 +233,10 @@ export function createChainSource(cfg: ContractsFile): VerifySource {
     },
     mode: "chain",
     networkLabel: `${networkName(cfg.chainId)} · read-only`,
-    manufacturers: organizations.filter((o) => o.role === "Manufacturer"),
-    nameOf: (a) => organizations.find((o) => o.address.toLowerCase() === a.toLowerCase())?.name,
+    get manufacturers() {
+      return directory().filter((o) => o.role === "Manufacturer");
+    },
+    nameOf,
 
     async verify(req: VerifyRequest, onTrace: (l: TraceLine) => void): Promise<VerifyOutcome> {
       const batchId = req.batchId ?? computeBatchId(req.manufacturer!, req.batchNumber!.trim());
@@ -204,7 +302,7 @@ export function createChainSource(cfg: ContractsFile): VerifySource {
         const log = logs.at(-1);
         if (log && "args" in log) {
           const pharmacy = String(log.args[2]);
-          soldBy = organizations.find((o) => o.address.toLowerCase() === pharmacy.toLowerCase())?.name ?? shortHex(pharmacy);
+          soldBy = nameOf(pharmacy) ?? shortHex(pharmacy);
           const block = await log.getBlock();
           soldOn = formatDate(block.timestamp);
         }
