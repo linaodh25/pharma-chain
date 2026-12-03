@@ -77,8 +77,7 @@ export function SerialsPage({ batchId, wallet, onConnect }: { batchId: string; w
     );
 
   return (
-    <main className="min-h-[80vh] pt-24 pb-20 md:pt-28">
-      <div className="container-page">
+    <div>
         <Link href={valid ? batchPath(batchId) : "/"} className="mb-5 inline-flex items-center gap-1.5 text-[14px] text-muted hover:text-ink">
           <ArrowLeft className="size-4" /> {valid ? "Batch page" : "Home"}
         </Link>
@@ -96,8 +95,7 @@ export function SerialsPage({ batchId, wallet, onConnect }: { batchId: string; w
         />
         <DemoBanner>No real transaction is sent. Labels open this site, so they only verify in this browser tab.</DemoBanner>
         {body}
-      </div>
-    </main>
+    </div>
   );
 }
 

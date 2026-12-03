@@ -20,9 +20,11 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { formatDate, isBatchId, shortHex } from "../lib/batch";
-import { Link, serialsPath } from "../lib/router";
+import { acceptTransfer, cancelTransfer } from "../lib/actions";
+import { Link, recallsPath, serialsPath, useDataVersion, withBatch } from "../lib/router";
 import { source } from "../lib/source";
 import type { BatchDetails, RoleLabel, VerifyOutcome } from "../lib/types";
+import { Summary, TxDialog } from "./workspace";
 import { verdictFor, type Tone } from "../lib/verdict";
 import { Address, Button, StatusChip, TONE_STYLES } from "./ui";
 
@@ -37,8 +39,11 @@ const STATUS_BANNER: Record<BatchDetails["status"], { tone: Tone; icon: LucideIc
 
 const name = (a: string) => source.nameOf(a) ?? shortHex(a);
 
-/** `viewer` = connected wallet (or the demo manufacturer): shows owner-only shortcuts. */
-export function BatchPage({ batchId, viewer }: { batchId: string; viewer?: string }) {
+type Viewer = { address?: string; roles: RoleLabel[] };
+
+/** `viewer` = connected wallet (or the demo organisation): shows the action buttons its roles allow. */
+export function BatchPage({ batchId, viewer }: { batchId: string; viewer?: Viewer }) {
+  const version = useDataVersion();
   const [details, setDetails] = useState<BatchDetails>();
   const [error, setError] = useState<string>();
   const valid = isBatchId(batchId);
@@ -46,7 +51,6 @@ export function BatchPage({ batchId, viewer }: { batchId: string; viewer?: strin
   useEffect(() => {
     if (!valid) return;
     let live = true;
-    setDetails(undefined);
     setError(undefined);
     source
       .details(batchId)
@@ -55,7 +59,8 @@ export function BatchPage({ batchId, viewer }: { batchId: string; viewer?: strin
     return () => {
       live = false;
     };
-  }, [batchId, valid]);
+  }, [batchId, valid, version]);
+  useEffect(() => setDetails(undefined), [batchId]);
 
   useEffect(() => {
     const b = details?.batch;
@@ -91,7 +96,8 @@ export function BatchPage({ batchId, viewer }: { batchId: string; viewer?: strin
   );
 }
 
-function Loaded({ d, viewer }: { d: BatchDetails; viewer?: string }) {
+function Loaded({ d, viewer: v }: { d: BatchDetails; viewer?: Viewer }) {
+  const viewer = v?.address;
   const b = d.batch!;
   const daysLeft = Math.ceil((b.expiryDate * 1000 - Date.now()) / 86_400_000);
   const banner = STATUS_BANNER[d.status];
@@ -102,6 +108,11 @@ function Loaded({ d, viewer }: { d: BatchDetails; viewer?: string }) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <StatusChip tone={banner.tone}>{banner.label}</StatusChip>
+            {viewer?.toLowerCase() === b.manufacturer.toLowerCase() && d.status !== "RECALLED" && (
+              <Link href={recallsPath(d.batchId)} className="text-[13.5px] text-leaf hover:underline">
+                Recall →
+              </Link>
+            )}
             <span className="rounded-full border border-line bg-white px-2.5 py-1 font-mono text-[12.5px]">{b.batchNumber}</span>
           </div>
           <h1 className="mt-3 text-[34px] leading-[1.05] font-semibold tracking-[-0.03em] md:text-[46px]">{b.drugName}</h1>
@@ -147,6 +158,7 @@ function Loaded({ d, viewer }: { d: BatchDetails; viewer?: string }) {
             <p className="mt-4 text-[12.5px] text-faint">Batch id</p>
             <p className="mt-1 font-mono text-[12px] break-all text-muted">{d.batchId}</p>
           </Card>
+          {v?.address && <Actions d={d} viewer={v} />}
           <CheckBox batchId={d.batchId} />
         </aside>
 
@@ -179,6 +191,75 @@ function Loaded({ d, viewer }: { d: BatchDetails; viewer?: string }) {
         </div>
       </div>
     </div>
+  );
+}
+
+const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+/** Action buttons shown by role (Website spec P3). The contract still checks every permission. */
+function Actions({ d, viewer }: { d: BatchDetails; viewer: Viewer }) {
+  const [action, setAction] = useState<"accept" | "cancel">();
+  const [done, setDone] = useState<string>();
+  const b = d.batch!;
+  const me = viewer.address;
+  const isMaker = same(b.manufacturer, me);
+  const isOwner = same(b.currentOwner, me);
+  const regulator = viewer.roles.includes("Regulator");
+  const genuine = d.status === "GENUINE";
+  const links: { href: string; label: string; tone?: "bad" }[] = [];
+  if (isMaker && !d.serialsSet) links.push({ href: serialsPath(d.batchId), label: "Upload serials" });
+  if (isOwner && !d.pending && genuine && (viewer.roles.includes("Manufacturer") || viewer.roles.includes("Distributor"))) links.push({ href: withBatch("/app/transfers", d.batchId), label: "Transfer" });
+  if (isOwner && viewer.roles.includes("Pharmacy") && genuine) links.push({ href: withBatch("/app/dispense", d.batchId), label: "Dispense a box" });
+  if ((isMaker || regulator) && d.status !== "RECALLED") links.push({ href: recallsPath(d.batchId), label: "Recall", tone: "bad" });
+  if (regulator && d.status === "RECALLED") links.push({ href: recallsPath(), label: "Un-recall" });
+  const receiver = same(d.pending?.to, me);
+  const sender = same(d.pending?.from, me);
+  if (!links.length && !receiver && !sender && !done) return null;
+
+  return (
+    <Card title="Your actions">
+      {done && <p className="mb-3 flex items-center gap-2 rounded-xl bg-ok-bg px-3 py-2.5 text-[14px] text-ok"><Check className="size-4" /> {done}</p>}
+      <div className="flex flex-wrap gap-2">
+        {receiver && (
+          <Button size="sm" onClick={() => setAction("accept")} disabled={!genuine}>
+            <Check className="size-4" /> Accept transfer
+          </Button>
+        )}
+        {sender && (
+          <Button size="sm" variant="secondary" onClick={() => setAction("cancel")}>
+            <RotateCcw className="size-4" /> Cancel transfer
+          </Button>
+        )}
+        {links.map((l) => (
+          <Link
+            key={l.label}
+            href={l.href}
+            className={`inline-flex h-9 items-center rounded-full border px-3.5 text-[14px] font-medium ${l.tone === "bad" ? "border-bad/30 text-bad hover:bg-bad-bg" : "border-line hover:bg-canvas"}`}
+          >
+            {l.label}
+          </Link>
+        ))}
+      </div>
+      {receiver && !genuine && <p className="mt-3 text-[13px] text-bad">This batch is {d.status.toLowerCase()}: do not accept it.</p>}
+      <TxDialog
+        open={!!action}
+        onClose={() => setAction(undefined)}
+        title={action === "accept" ? "Accept this batch?" : "Cancel this transfer?"}
+        confirmLabel={action === "accept" ? "Accept transfer" : "Cancel transfer"}
+        pendingLabel={action === "accept" ? "Accepting…" : "Cancelling…"}
+        danger={action === "cancel"}
+        run={(onSent) => (action === "accept" ? acceptTransfer : cancelTransfer)(d.batchId, onSent)}
+        onDone={() => {
+          setDone(action === "accept" ? "You now hold this batch." : "Transfer cancelled.");
+          setAction(undefined);
+        }}
+      >
+        <dl className="mt-5 space-y-2.5 rounded-2xl bg-canvas p-4 text-[14.5px]">
+          <Summary k="Batch" v={<span className="font-mono">{b.batchNumber}</span>} />
+          <Summary k={action === "accept" ? "From" : "To"} v={d.pending ? name(action === "accept" ? d.pending.from : d.pending.to) : "–"} />
+        </dl>
+      </TxDialog>
+    </Card>
   );
 }
 

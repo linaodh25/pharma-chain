@@ -20,13 +20,11 @@ export function RegisterBatchPage({ wallet, onConnect }: { wallet: WalletApi; on
   const gate = walletGate(wallet, onConnect, "MANUFACTURER", "Registering a batch is signed by the manufacturer's wallet.");
 
   return (
-    <main className="min-h-[80vh] pt-24 pb-20 md:pt-28">
-      <div className="container-page">
+    <div>
         <WorkspaceHeader title="Register a batch" intro="Put a new batch on the blockchain. Once registered, anyone can verify it, and it can move to distributors and pharmacies." />
         <DemoBanner>No real transaction is sent; the batch is kept in this browser tab so you can open its page and verify it.</DemoBanner>
         {gate ?? <RegisterForm manufacturer={manufacturer!} />}
-      </div>
-    </main>
+    </div>
   );
 }
 
