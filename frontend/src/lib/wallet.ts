@@ -26,6 +26,7 @@ export interface WalletState {
 }
 
 const targetChainId = deployed?.chainId ?? SEPOLIA_CHAIN_ID;
+const DISCONNECTED_KEY = "pc-wallet-disconnected";
 
 async function readRoles(address: string): Promise<RoleName[] | undefined> {
   if (!deployed || !window.ethereum) return undefined;
@@ -51,6 +52,7 @@ export function useWallet() {
 
   const connect = useCallback(async () => {
     if (!window.ethereum) return;
+    sessionStorage.removeItem(DISCONNECTED_KEY);
     setState((s) => ({ ...s, status: "connecting", error: undefined }));
     try {
       await window.ethereum.request({ method: "eth_requestAccounts" });
@@ -65,6 +67,13 @@ export function useWallet() {
     await window.ethereum?.request({ method: "wallet_switchEthereumChain", params: [{ chainId: `0x${targetChainId.toString(16)}` }] });
   }, []);
 
+  // Reconnect silently on page load: eth_accounts only returns accounts the user already authorised
+  // (no MetaMask popup), unless they pressed Disconnect in this tab.
+  useEffect(() => {
+    if (!deployed || sessionStorage.getItem(DISCONNECTED_KEY)) return;
+    void refresh().catch(() => {});
+  }, [refresh]);
+
   useEffect(() => {
     const eth = window.ethereum;
     if (!eth?.on) return;
@@ -78,5 +87,10 @@ export function useWallet() {
     };
   }, [refresh]);
 
-  return { state, hasWallet, connect, switchNetwork, targetChainId, disconnect: () => setState({ status: "idle" }) };
+  const disconnect = useCallback(() => {
+    sessionStorage.setItem(DISCONNECTED_KEY, "1");
+    setState({ status: "idle" });
+  }, []);
+
+  return { state, hasWallet, connect, switchNetwork, targetChainId, disconnect };
 }
