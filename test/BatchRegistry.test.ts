@@ -159,6 +159,29 @@ describe("BatchRegistry", () => {
       expect((await registry.getBatch(id2)).drugName).to.equal("Drug B");
     });
 
+    it("reverts with EmptyField for an empty batch number or drug name (WHO traceability)", async () => {
+      const { registry, manufacturer, mfgDate, expDate } = await loadFixture(deployFixture);
+      await expect(registry.connect(manufacturer).registerBatch("", "Drug", mfgDate, expDate))
+        .to.be.revertedWithCustomError(registry, "EmptyField");
+      await expect(registry.connect(manufacturer).registerBatch("B-001", "", mfgDate, expDate))
+        .to.be.revertedWithCustomError(registry, "EmptyField");
+    });
+
+    it("reverts with InvalidDates when the manufacture date is in the future", async () => {
+      const { registry, manufacturer, expDate } = await loadFixture(deployFixture);
+      const future = BigInt(await time.latest()) + BigInt(10 * DAY);
+      await expect(registry.connect(manufacturer).registerBatch("B-001", "Drug", future, expDate))
+        .to.be.revertedWithCustomError(registry, "InvalidDates");
+    });
+
+    it("reverts with BatchExpired when the batch is already past its expiry date", async () => {
+      const { registry, manufacturer } = await loadFixture(deployFixture);
+      const now = BigInt(await time.latest());
+      await expect(
+        registry.connect(manufacturer).registerBatch("B-001", "Drug", now - BigInt(2 * YEAR), now - BigInt(DAY))
+      ).to.be.revertedWithCustomError(registry, "BatchExpired");
+    });
+
     it("reverts when the caller is not a manufacturer", async () => {
       const { registry, distributor, stranger, mfgDate, expDate } =
         await loadFixture(deployFixture);

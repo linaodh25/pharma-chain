@@ -19,8 +19,12 @@ contract BatchRegistry is AccessControl {
     /// @notice A batch with the same manufacturer and batch number is already registered.
     error BatchAlreadyExists();
 
-    /// @notice The expiry date is not strictly after the manufacture date.
+    /// @notice The expiry date is not strictly after the manufacture date, or the batch
+    ///         claims to be manufactured in the future.
     error InvalidDates();
+
+    /// @notice The batch number or the drug name is empty (a batch must be identifiable).
+    error EmptyField();
 
     // ---------------------------------------------------------------- events (locked)
 
@@ -77,6 +81,10 @@ contract BatchRegistry is AccessControl {
     /// @param drugName The medicine name, e.g. "Paracetamol 500mg".
     /// @param mfgDate Manufacture date as a Unix timestamp (seconds).
     /// @param expDate Expiry date as a Unix timestamp (seconds); must be after mfgDate.
+    /// @dev WHO GDP (TRS 957 Annex 5, TRS 1025 Annex 7): only identifiable, in-date product may
+    ///      enter the supply chain. Reverts with EmptyField for an empty batch number or drug
+    ///      name, InvalidDates if expDate <= mfgDate or mfgDate is in the future, and
+    ///      BatchExpired if the batch is already past its expiry date.
     /// @return batchId The id of the new batch.
     function registerBatch(
         string calldata batchNumber,
@@ -85,7 +93,9 @@ contract BatchRegistry is AccessControl {
         uint64 expDate
     ) external returns (bytes32 batchId) {
         if (!hasRole(MANUFACTURER, msg.sender)) revert NotAuthorized();
-        if (expDate <= mfgDate) revert InvalidDates();
+        if (bytes(batchNumber).length == 0 || bytes(drugName).length == 0) revert EmptyField();
+        if (expDate <= mfgDate || mfgDate > block.timestamp) revert InvalidDates();
+        if (expDate <= block.timestamp) revert BatchExpired();
 
         batchId = keccak256(abi.encode(msg.sender, batchNumber));
         if (_exists[batchId]) revert BatchAlreadyExists();

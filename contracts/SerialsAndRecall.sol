@@ -30,9 +30,15 @@ contract SerialsAndRecall {
     error InvalidRoot();
     error InvalidProof();
     error SerialAlreadySold();
+    error InvalidAddress();
+    /// @notice recallBatch on a batch that is already recalled (would duplicate the audit trail).
+    error AlreadyRecalled();
+    /// @notice unrecallBatch on a batch that is not recalled.
+    error NotRecalled();
 
     /// @param registryAddress Address of the BatchRegistry (or of the mock in tests).
     constructor(address registryAddress) {
+        if (registryAddress == address(0)) revert InvalidAddress();
         registry = IBatchRegistry(registryAddress);
     }
 
@@ -67,6 +73,9 @@ contract SerialsAndRecall {
 
     /// @notice Mark a serial as sold. Only the pharmacy that currently owns the batch.
     /// @dev A serial presented again after being sold signals a cloned box.
+    ///      WHO GDP (TRS 957 Annex 5 s.17, TRS 1025 Annex 7): recalled or expired stock must never
+    ///      be supplied, so a sale from such a batch reverts with BatchRecalled / BatchExpired
+    ///      (the same rule Custody applies to transfers).
     /// @param batchId The batch of the box.
     /// @param serial The serial number printed on the box.
     /// @param proof Merkle proof for this serial.
@@ -75,6 +84,8 @@ contract SerialsAndRecall {
         if (!registry.hasRole(PHARMACY, msg.sender) || batch.currentOwner != msg.sender) {
             revert NotAuthorized();
         }
+        if (batch.status == Status.Recalled) revert BatchRecalled();
+        if (block.timestamp > batch.expiryDate) revert BatchExpired();
 
         bytes32 leaf = _leaf(batchId, serial);
         if (!_isValid(batchId, leaf, proof)) revert InvalidProof();
@@ -91,6 +102,7 @@ contract SerialsAndRecall {
         if (msg.sender != batch.manufacturer && !registry.hasRole(REGULATOR, msg.sender)) {
             revert NotAuthorized();
         }
+        if (batch.status == Status.Recalled) revert AlreadyRecalled();
         registry.setStatus(batchId, Status.Recalled);
         emit BatchRecallStatusChanged(batchId, true, msg.sender);
     }
@@ -99,7 +111,8 @@ contract SerialsAndRecall {
     /// @param batchId The batch to reactivate.
     function unrecallBatch(bytes32 batchId) external {
         if (!registry.hasRole(REGULATOR, msg.sender)) revert NotAuthorized();
-        if (!registry.batchExists(batchId)) revert BatchNotFound();
+        Batch memory batch = registry.getBatch(batchId); // reverts BatchNotFound if missing
+        if (batch.status != Status.Recalled) revert NotRecalled();
         registry.setStatus(batchId, Status.Active);
         emit BatchRecallStatusChanged(batchId, false, msg.sender);
     }

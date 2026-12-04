@@ -6,12 +6,15 @@ import "./shared/Shared.sol";
 /// @title Custody
 /// @notice Records the two-step handover of a whole batch between
 ///         manufacturer, distributor and pharmacy.
-
-
+/// @dev Follows WHO good distribution practice (TRS 957 Annex 5, TRS 1025 Annex 7):
+///      supply only between authorised parties (roles read from the registry), receipt must be
+///      confirmed by the receiver, recalled or expired stock is never moved, and every holder is
+///      recorded in order. For setOwner to work this contract must be registered with
+///      registry.setModule(address, true).
 contract Custody {
     // ---------- Data ----------
 
-    // @notice The registry that stores batches and roles.
+    /// @notice The registry that stores batches and roles.
     IBatchRegistry public immutable registry;
 
 
@@ -30,8 +33,11 @@ contract Custody {
 
     // ---------- Events ----------
 
+    /// @notice A holder started handing a batch over to `to` (waiting for acceptance).
     event TransferInitiated(bytes32 indexed batchId, address indexed from, address indexed to);
+    /// @notice The receiver accepted: ownership changed in the registry (the delivery receipt).
     event TransferAccepted(bytes32 indexed batchId, address indexed from, address indexed to);
+    /// @notice The sender withdrew a pending transfer before acceptance.
     event TransferCancelled(bytes32 indexed batchId, address indexed from);
 
 
@@ -48,6 +54,7 @@ contract Custody {
 
     // ---------- Constructor ----------
 
+    /// @param registryAddress The BatchRegistry (or the mock in tests); must not be zero.
     constructor(address registryAddress) {
         if (registryAddress == address(0)) revert InvalidAddress();
         registry = IBatchRegistry(registryAddress);

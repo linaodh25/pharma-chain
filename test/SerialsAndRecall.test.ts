@@ -272,9 +272,59 @@ describe("SerialsAndRecall", () => {
     });
 
     it("reverts for an unknown batch", async () => {
-      const { serials, regulator } = await loadFixture(recalledFixture);
+      const { serials, mock, regulator } = await loadFixture(recalledFixture);
       await expect(serials.connect(regulator).unrecallBatch(ethers.id("nope")))
-        .to.be.revertedWithCustomError(serials, "BatchNotFound");
+        .to.be.revertedWithCustomError(mock, "BatchNotFound");
+    });
+
+    it("reverts with NotRecalled when the batch is not recalled", async () => {
+      const { serials, regulator, batchId } = await loadFixture(deployFixture);
+      await expect(serials.connect(regulator).unrecallBatch(batchId))
+        .to.be.revertedWithCustomError(serials, "NotRecalled");
+    });
+  });
+
+  // ---- WHO GDP: recalled / expired stock is never supplied ----
+  describe("WHO rules: no sale of recalled or expired stock", () => {
+    it("markSold reverts with BatchRecalled on a recalled batch", async () => {
+      const { serials, manufacturer, pharmacy, batchId, proofFor } = await loadFixture(withRootFixture);
+      await serials.connect(manufacturer).recallBatch(batchId);
+      await expect(serials.connect(pharmacy).markSold(batchId, "S-001", proofFor("S-001")))
+        .to.be.revertedWithCustomError(serials, "BatchRecalled");
+    });
+
+    it("markSold works again after the regulator lifts the recall", async () => {
+      const { serials, manufacturer, regulator, pharmacy, batchId, proofFor } = await loadFixture(withRootFixture);
+      await serials.connect(manufacturer).recallBatch(batchId);
+      await serials.connect(regulator).unrecallBatch(batchId);
+      await expect(serials.connect(pharmacy).markSold(batchId, "S-001", proofFor("S-001")))
+        .to.emit(serials, "SerialSold");
+    });
+
+    it("markSold reverts with BatchExpired once the batch is past expiry", async () => {
+      const { serials, pharmacy, batchId, proofFor } = await loadFixture(withRootFixture);
+      await time.increase(366 * 24 * 3600);
+      await expect(serials.connect(pharmacy).markSold(batchId, "S-001", proofFor("S-001")))
+        .to.be.revertedWithCustomError(serials, "BatchExpired");
+    });
+
+    it("authorisation is checked before batch state (a stranger still gets NotAuthorized)", async () => {
+      const { serials, manufacturer, stranger, batchId, proofFor } = await loadFixture(withRootFixture);
+      await serials.connect(manufacturer).recallBatch(batchId);
+      await expect(serials.connect(stranger).markSold(batchId, "S-001", proofFor("S-001")))
+        .to.be.revertedWithCustomError(serials, "NotAuthorized");
+    });
+
+    it("recallBatch reverts with AlreadyRecalled (no duplicate audit events)", async () => {
+      const { serials, manufacturer, regulator, batchId } = await loadFixture(deployFixture);
+      await serials.connect(manufacturer).recallBatch(batchId);
+      await expect(serials.connect(regulator).recallBatch(batchId))
+        .to.be.revertedWithCustomError(serials, "AlreadyRecalled");
+    });
+
+    it("rejects a zero registry address in the constructor", async () => {
+      const f = await ethers.getContractFactory("SerialsAndRecall");
+      await expect(f.deploy(ethers.ZeroAddress)).to.be.revertedWithCustomError(f, "InvalidAddress");
     });
   });
 });
