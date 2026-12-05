@@ -55,6 +55,14 @@ export function useWallet() {
     sessionStorage.removeItem(DISCONNECTED_KEY);
     setState((s) => ({ ...s, status: "connecting", error: undefined }));
     try {
+      // wallet_requestPermissions always opens MetaMask's account picker, so you can choose another
+      // account (e.g. switch from Manufacturer to Pharmacy). eth_requestAccounts alone silently reuses
+      // the account that was authorised first. Fall back to it for wallets without this method.
+      try {
+        await window.ethereum.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] });
+      } catch (e) {
+        if ((e as { code?: number }).code === 4001) throw e; // user cancelled
+      }
       await window.ethereum.request({ method: "eth_requestAccounts" });
       await refresh();
     } catch (e) {
@@ -109,6 +117,10 @@ export function useWallet() {
   const disconnect = useCallback(() => {
     sessionStorage.setItem(DISCONNECTED_KEY, "1");
     setState({ status: "idle" });
+    // Also remove this site's permission inside MetaMask, otherwise it keeps handing out the old account.
+    void window.ethereum
+      ?.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] })
+      .catch(() => {});
   }, []);
 
   return { state, hasWallet, connect, switchNetwork, targetChainId, disconnect };
